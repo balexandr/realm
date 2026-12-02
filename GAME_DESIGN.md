@@ -168,3 +168,17 @@ same share-by-text ability):
 (Empty — fill in here once built, same convention as Mirror's
 GAME_DESIGN.md, which has the full as-built deviation history at the
 bottom. Don't let this section stay empty after the first build pass.)
+
+## 2026-12-02: Puzzles extended to 2028-03-31, regions now connected
+
+- `scripts/generate-puzzles.mjs` used to rewrite every date from EPOCH.
+  It now keeps existing dates byte-for-byte and only appends
+  (`--to=YYYY-MM-DD`), so played puzzles can never change.
+- Added 2027-02-17 through 2028-03-31 (409 puzzles).
+- New rule for added dates: every region must be one connected shape.
+  38% of the original 180 boards have a region split into separate
+  pieces (smoothing reduced these but never removed them), which reads
+  like a mistake on the board. Those originals are left as they were.
+- Checked with a separate brute-force solver: every new board has
+  exactly one solution and it matches the stored one; board size follows
+  the weekday table; all 589 layouts are distinct.

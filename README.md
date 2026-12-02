@@ -44,7 +44,7 @@ React + Vite · CSS Modules · localStorage · GitHub Pages
 
 ## Puzzles
 
-Puzzles run from **August 21, 2026** onward (180 days, through February 2027),
+Puzzles run from **August 21, 2026** onward (589 days, through March 2028),
 stored in `src/data/puzzles.json` keyed by date. Each entry has a grid size,
 colored region layout, and the unique crown solution.
 

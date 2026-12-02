@@ -13,7 +13,7 @@
 //   2. Run a solver over the resulting region layout and discard/regenerate
 //      unless it comes back with EXACTLY one valid placement. Ship nothing
 //      unverified.
-import { writeFileSync } from 'fs';
+import { writeFileSync, readFileSync, existsSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
@@ -367,7 +367,33 @@ function smoothRegions(size, initialRegions, solution, maxPasses = 300) {
   return working;
 }
 
-function generatePuzzle(dateKey, maxOuterAttempts = 60) {
+// True when every region is one connected shape (4-directional). A
+// region split into separate pieces reads as a mistake on the board, so
+// puzzles added from 2027-02-17 on require this. Earlier dates are left
+// as they were (see main()).
+function regionsContiguous(size, regions) {
+  for (let g = 0; g < size; g++) {
+    const cells = [];
+    for (let i = 0; i < regions.length; i++) if (regions[i] === g) cells.push(i);
+    const seen = new Set([cells[0]]);
+    const stack = [cells[0]];
+    while (stack.length) {
+      const c = stack.pop();
+      const r = Math.floor(c / size), q = c % size;
+      for (const [x, y] of [[r + 1, q], [r - 1, q], [r, q + 1], [r, q - 1]]) {
+        const j = x * size + y;
+        if (x >= 0 && x < size && y >= 0 && y < size && regions[j] === g && !seen.has(j)) {
+          seen.add(j);
+          stack.push(j);
+        }
+      }
+    }
+    if (seen.size !== cells.length) return false;
+  }
+  return true;
+}
+
+function generatePuzzle(dateKey, maxOuterAttempts = 2000) {
   const rng = mulberry32(hashSeed(dateKey));
   const { size, orderliness } = difficultyForDate(dateKey);
 
@@ -381,6 +407,7 @@ function generatePuzzle(dateKey, maxOuterAttempts = 60) {
     const carved = carveUnique(size, initialRegions, solution, rng);
     if (!carved) continue;
     const regions = smoothRegions(size, carved, solution);
+    if (!regionsContiguous(size, regions)) continue;
 
     // Belt-and-suspenders: re-verify with the independent counter before
     // ever writing this puzzle out (smoothing already self-checks each
@@ -403,20 +430,30 @@ function formatDateKey(date) {
   return date.toISOString().slice(0, 10);
 }
 
+// Only ever ADDS dates. Existing dates are kept byte-for-byte: they may
+// already have been played (see Mirror's stale-save lesson in
+// GAME_DESIGN.md), so nothing here rewrites them.
+// Usage: node scripts/generate-puzzles.mjs [--to=YYYY-MM-DD]
 function main() {
-  const puzzles = {};
-  const start = new Date(`${EPOCH}T00:00:00Z`);
+  const outPath = join(__dirname, '..', 'src', 'data', 'puzzles.json');
+  const puzzles = existsSync(outPath) ? JSON.parse(readFileSync(outPath, 'utf8')) : {};
+  const toArg = process.argv.find((a) => a.startsWith('--to='));
+  const lastExisting = Object.keys(puzzles).sort().at(-1);
+  const start = new Date(`${lastExisting || EPOCH}T00:00:00Z`);
+  if (lastExisting) start.setUTCDate(start.getUTCDate() + 1);
+  const end = toArg
+    ? new Date(`${toArg.slice(5)}T00:00:00Z`)
+    : new Date(start.getTime() + (NUM_DAYS - 1) * 86400000);
 
-  for (let i = 0; i < NUM_DAYS; i++) {
-    const d = new Date(start);
-    d.setUTCDate(d.getUTCDate() + i);
+  let added = 0;
+  for (const d = new Date(start); d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
     const dateKey = formatDateKey(d);
     puzzles[dateKey] = generatePuzzle(dateKey);
+    added++;
   }
 
-  const outPath = join(__dirname, '..', 'src', 'data', 'puzzles.json');
   writeFileSync(outPath, JSON.stringify(puzzles, null, 2));
-  console.log(`Generated ${NUM_DAYS} puzzles -> ${outPath}`);
+  console.log(`Added ${added} puzzles (${formatDateKey(start)} to ${formatDateKey(end)}) -> ${outPath}`);
 }
 
 main();
