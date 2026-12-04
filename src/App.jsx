@@ -13,6 +13,7 @@ import { recordTodayShare, getCompletedTodayCount, buildShareAllText, TOTAL_GAME
 import { toLeaderboardScore } from './utils/leaderboardScore';
 import { fetchTodayBoard, findMyRow, wouldQualify } from './utils/leaderboard';
 import { IconCheckmark, IconShare, IconCastle, IconClose, IconCrown, IconLeaderboard } from './components/Icons';
+import { recordHistory } from './lib/history';
 
 const HOW_TO_PLAY_KEY = 'realm-how-to-play-seen';
 
@@ -56,6 +57,7 @@ export default function App() {
     if (gameStatus === 'won') {
       recordGame(dateKey, elapsedSeconds);
       recordTodayShare('realm', dateKey, generateShareText());
+      recordHistory('realm', 'won', toLeaderboardScore(elapsedSeconds).scoreDisplay);
     }
   }, [gameStatus]);
 
