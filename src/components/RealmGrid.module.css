@@ -87,3 +87,26 @@
     inset 0 -3px 6px rgba(0, 0, 0, 0.35),
     0 0 10px color-mix(in srgb, var(--region-color) 55%, transparent);
 }
+
+/* ── Motion: crown/mark pop on place, diagonal hop cascade on solve ── */
+.crown { animation: crownPop 0.36s var(--ease-spring) both; }
+.mark { animation: markPop 0.2s var(--ease-out) both; }
+.won .cell { animation: winHop 0.55s var(--ease-spring) both; animation-delay: var(--d); }
+
+@keyframes crownPop {
+  0% { transform: scale(0.2) rotate(-25deg); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes markPop {
+  from { transform: scale(0.5); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes winHop {
+  0% { transform: none; }
+  35% { transform: translateY(-6px) scale(1.08); filter: brightness(1.35); }
+  100% { transform: none; filter: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crown, .mark, .won .cell { animation: none; }
+}

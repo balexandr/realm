@@ -26,7 +26,7 @@ export default function RealmGrid({ puzzle, cells, onCycleCell, gameStatus }) {
           key={c}
           type="button"
           className={`${styles.cell} ${state === CROWN ? styles.crowned : ''}`}
-          style={{ '--region-color': color }}
+          style={{ '--region-color': color, '--d': `${(r + c) * 35}ms` }}
           onClick={() => onCycleCell(r, c)}
           disabled={locked}
           data-row={r}
@@ -46,8 +46,8 @@ export default function RealmGrid({ puzzle, cells, onCycleCell, gameStatus }) {
   }
 
   return (
-    <div className={styles.boardFrame}>
-      <div className={styles.gridWrap} style={{ '--cols': size }}>
+    <div className={styles.boardFrame} data-board>
+      <div className={`${styles.gridWrap} ${gameStatus === 'won' ? styles.won : ''}`} style={{ '--cols': size }}>
         {rows}
       </div>
     </div>
