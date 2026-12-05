@@ -1,167 +1,129 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import puzzles from '../data/puzzles.json';
+import {
+  getTodayKey,
+  msUntilNextEtMidnight,
+  getPuzzleNumber,
+  contentFingerprint,
+  parseSavedState,
+  cycleCells,
+  getCrownPositions,
+  isSolved,
+  buildShareText,
+} from '../utils/game';
 
 const STORAGE_KEY = 'realm-game-state';
-const EPOCH = '2026-08-21';
 
-function getTodayKey() {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
-}
-
-function cellKey(r, c) { return `${r},${c}`; }
-
-// Cheap content fingerprint so a stale save from a puzzle that got edited
-// after someone may have already played it can never silently carry over —
-// same lesson Mirror learned the hard way (see its GAME_DESIGN.md).
-function contentFingerprint(puzzle) {
-  return `${puzzle.size}:${puzzle.regions.join('')}`;
-}
-
-function loadState(dateKey, fingerprint) {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const saved = JSON.parse(raw);
-    if (saved.dateKey !== dateKey) return null;
-    if (saved.fingerprint !== fingerprint) return null;
-    return saved;
-  } catch { return null; }
+function loadState(dateKey, puzzle) {
+  try { return parseSavedState(localStorage.getItem(STORAGE_KEY), dateKey, puzzle); } catch { return null; }
 }
 
 function saveState(state) {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
 }
 
+// Today's ET date, kept current while the tab stays open: re-checked at
+// the next ET midnight and whenever the tab becomes visible again.
+function useTodayKey() {
+  const [dateKey, setDateKey] = useState(getTodayKey);
+
+  useEffect(() => {
+    const refresh = () => setDateKey(getTodayKey());
+    // +1s so the check lands safely after midnight.
+    const t = setTimeout(refresh, msUntilNextEtMidnight() + 1000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [dateKey]);
+
+  return dateKey;
+}
+
 export function useGameState() {
-  const dateKey = getTodayKey();
+  const dateKey = useTodayKey();
   const puzzle = puzzles[dateKey] || null;
-  const puzzleNumber = Math.floor((new Date(dateKey) - new Date(EPOCH)) / 86400000) + 1;
+  const puzzleNumber = getPuzzleNumber(dateKey);
   const fingerprint = puzzle ? contentFingerprint(puzzle) : null;
 
-  // cellKey -> 1 (marked ✕, pure scratch note) | 2 (crown)
-  const [cells, setCellsState] = useState({});
+  // cellKey -> MARK (✕, scratch note) | CROWN
+  const [cells, setCells] = useState({});
   const [gameStatus, setGameStatus] = useState('playing');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [timerRunning, setTimerRunning] = useState(false);
-  const [initialized, setInitialized] = useState(false);
+  // Set once the win's side effects (stats, share-all, history,
+  // leaderboard prompt) have run, so a reload never repeats them.
+  const [winHandled, setWinHandled] = useState(false);
+  // Which date the state above belongs to. Until it matches dateKey
+  // (first load, or the day rolled over) nothing renders or saves.
+  const [loadedFor, setLoadedFor] = useState(null);
+  const initialized = loadedFor === dateKey;
 
-  const timerRef = useRef(null);
   const elapsedRef = useRef(0);
 
   // Timer tick
   useEffect(() => {
-    if (timerRunning) {
-      timerRef.current = setInterval(() => {
-        elapsedRef.current += 1;
-        setElapsedSeconds(elapsedRef.current);
-      }, 1000);
-    } else {
-      clearInterval(timerRef.current);
-    }
-    return () => clearInterval(timerRef.current);
+    if (!timerRunning) return;
+    const id = setInterval(() => {
+      elapsedRef.current += 1;
+      setElapsedSeconds(elapsedRef.current);
+    }, 1000);
+    return () => clearInterval(id);
   }, [timerRunning]);
 
-  // Init
+  // Load today's save, or start fresh (also on a midnight rollover).
   useEffect(() => {
-    if (!puzzle) { setInitialized(true); return; }
-
-    const saved = loadState(dateKey, fingerprint);
-    if (saved) {
-      setCellsState(saved.cells || {});
-      setGameStatus(saved.gameStatus || 'playing');
-      elapsedRef.current = saved.elapsedSeconds || 0;
-      setElapsedSeconds(elapsedRef.current);
-      const hasProgress = Object.keys(saved.cells || {}).length > 0;
-      if ((saved.gameStatus || 'playing') === 'playing' && hasProgress) {
-        setTimerRunning(true);
-      }
-    }
-    setInitialized(true);
+    const saved = puzzle ? loadState(dateKey, puzzle) : null;
+    const status = saved ? saved.gameStatus : 'playing';
+    const savedCells = saved ? saved.cells : {};
+    setCells(savedCells);
+    setGameStatus(status);
+    setWinHandled(saved ? saved.winHandled : false);
+    elapsedRef.current = saved ? saved.elapsedSeconds : 0;
+    setElapsedSeconds(elapsedRef.current);
+    setTimerRunning(status === 'playing' && Object.keys(savedCells).length > 0);
+    setLoadedFor(dateKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dateKey]);
 
   // Persist
   useEffect(() => {
     if (!initialized || !puzzle) return;
-    saveState({ dateKey, fingerprint, cells, gameStatus, elapsedSeconds });
-  }, [cells, gameStatus, elapsedSeconds, initialized, dateKey, fingerprint, puzzle]);
+    saveState({ dateKey, fingerprint, cells, gameStatus, elapsedSeconds, winHandled });
+  }, [cells, gameStatus, elapsedSeconds, winHandled, initialized, dateKey, fingerprint, puzzle]);
 
-  const crownPositions = useMemo(() => {
-    const out = [];
-    for (const [key, state] of Object.entries(cells)) {
-      if (state === 2) {
-        const [r, c] = key.split(',').map(Number);
-        out.push({ r, c });
-      }
-    }
-    return out;
-  }, [cells]);
-
-  // The whole ruleset, checked continuously — no submit button. One crown
-  // per row, per column, per region, and no two crowns diagonally adjacent
-  // (orthogonal adjacency is already impossible once one-per-row/col holds,
-  // see GAME_DESIGN.md for why that's the only extra check needed).
-  const won = useMemo(() => {
-    if (!puzzle) return false;
-    const { size, regions } = puzzle;
-    if (crownPositions.length !== size) return false;
-
-    const rows = new Set();
-    const cols = new Set();
-    const regs = new Set();
-    for (const { r, c } of crownPositions) {
-      rows.add(r);
-      cols.add(c);
-      regs.add(regions[r * size + c]);
-    }
-    if (rows.size !== size || cols.size !== size || regs.size !== size) return false;
-
-    for (let i = 0; i < crownPositions.length; i++) {
-      for (let j = i + 1; j < crownPositions.length; j++) {
-        const a = crownPositions[i], b = crownPositions[j];
-        if (Math.abs(a.r - b.r) === 1 && Math.abs(a.c - b.c) === 1) return false;
-      }
-    }
-    return true;
-  }, [puzzle, crownPositions]);
+  // Checked continuously: no submit button.
+  const won = useMemo(
+    () => !!puzzle && isSolved(puzzle, getCrownPositions(cells)),
+    [puzzle, cells],
+  );
 
   useEffect(() => {
-    if (won && gameStatus === 'playing') {
+    if (initialized && won && gameStatus === 'playing') {
       setGameStatus('won');
       setTimerRunning(false);
     }
-  }, [won, gameStatus]);
+  }, [initialized, won, gameStatus]);
 
-  // Tap cycles empty -> ✕ (scratch mark, no effect on win-checking) ->
-  // crown -> empty. Free retry forever, no fail state, no guess penalty —
-  // deliberate parallel to Pathways, see GAME_DESIGN.md's "Why this genre."
+  // Free retry forever: no fail state, no guess penalty (GAME_DESIGN.md).
   const cycleCell = useCallback((r, c) => {
     if (gameStatus !== 'playing') return;
     setTimerRunning(true);
-    setCellsState((prev) => {
-      const key = cellKey(r, c);
-      const cur = prev[key] || 0;
-      const nextState = (cur + 1) % 3;
-      const next = { ...prev };
-      if (nextState === 0) delete next[key];
-      else next[key] = nextState;
-      return next;
-    });
+    setCells((prev) => cycleCells(prev, r, c));
   }, [gameStatus]);
 
-  // Clears every placed mark (✕ and 👑) back to empty without touching the
-  // puzzle, score, or clock — same "free retry forever, no penalty" ethos
-  // as the cell-cycling itself. Only meaningful mid-solve.
+  // Clears every ✕ and crown without touching the clock.
   const resetBoard = useCallback(() => {
     if (gameStatus !== 'playing') return;
-    setCellsState({});
+    setCells({});
   }, [gameStatus]);
+
+  const markWinHandled = useCallback(() => setWinHandled(true), []);
 
   const generateShareText = useCallback(() => {
     if (!puzzle || gameStatus !== 'won') return '';
-    const mm = String(Math.floor(elapsedSeconds / 60)).padStart(2, '0');
-    const ss = String(elapsedSeconds % 60).padStart(2, '0');
-    return `Realm #${puzzleNumber} 🏰 ${mm}:${ss}`;
+    return buildShareText(puzzleNumber, elapsedSeconds);
   }, [puzzle, gameStatus, elapsedSeconds, puzzleNumber]);
 
   return {
@@ -175,6 +137,8 @@ export function useGameState() {
     gameStatus,
     elapsedSeconds,
     timerRunning,
+    winHandled,
+    markWinHandled,
     generateShareText,
   };
 }

@@ -1,65 +1,41 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
+import { parseStats, applyWin, resetStaleStreak } from '../utils/stats';
 
 const STATS_KEY = 'realm-stats';
 
-function getDefaultStats() {
-  return {
-    gamesPlayed: 0,
-    gamesWon: 0,
-    currentStreak: 0,
-    maxStreak: 0,
-    bestTime: null,
-    totalTime: 0,
-    lastCompletedDate: null,
-  };
-}
-
 function loadStats() {
-  try {
-    const raw = localStorage.getItem(STATS_KEY);
-    if (!raw) return getDefaultStats();
-    return { ...getDefaultStats(), ...JSON.parse(raw) };
-  } catch { return getDefaultStats(); }
+  try { return parseStats(localStorage.getItem(STATS_KEY)); } catch { return parseStats(null); }
 }
 
 function saveStats(stats) {
   try { localStorage.setItem(STATS_KEY, JSON.stringify(stats)); } catch {}
 }
 
-function isConsecutiveDay(dateA, dateB) {
-  if (!dateA || !dateB) return false;
-  const diff = Math.abs(new Date(dateB) - new Date(dateA));
-  return diff >= 86400000 && diff < 172800000;
-}
+// dateKey is today's ET date; a streak broken by a missed day shows (and
+// is saved) as 0 as soon as stats load or the day rolls over.
+export function useStats(dateKey) {
+  const [stats, setStats] = useState(() => {
+    const loaded = loadStats();
+    const fresh = resetStaleStreak(loaded, dateKey);
+    if (fresh !== loaded) saveStats(fresh);
+    return fresh;
+  });
 
-export function useStats() {
-  const [stats, setStats] = useState(loadStats);
-
-  const recordGame = useCallback((dateKey, elapsedSeconds) => {
+  useEffect(() => {
     setStats((prev) => {
-      if (prev.lastCompletedDate === dateKey) return prev;
-      const next = { ...prev };
-      next.gamesPlayed += 1;
-      next.gamesWon += 1;
-      next.totalTime += elapsedSeconds;
-      next.lastCompletedDate = dateKey;
-      if (next.bestTime === null || elapsedSeconds < next.bestTime) {
-        next.bestTime = elapsedSeconds;
-      }
-      if (isConsecutiveDay(prev.lastCompletedDate, dateKey) || prev.gamesPlayed === 0) {
-        next.currentStreak = prev.currentStreak + 1;
-      } else {
-        next.currentStreak = 1;
-      }
-      next.maxStreak = Math.max(next.maxStreak, next.currentStreak);
-      saveStats(next);
+      const next = resetStaleStreak(prev, dateKey);
+      if (next !== prev) saveStats(next);
+      return next;
+    });
+  }, [dateKey]);
+
+  const recordGame = useCallback((winDateKey, elapsedSeconds) => {
+    setStats((prev) => {
+      const next = applyWin(prev, winDateKey, elapsedSeconds);
+      if (next !== prev) saveStats(next);
       return next;
     });
   }, []);
 
-  const winPct = stats.gamesPlayed > 0
-    ? Math.round((stats.gamesWon / stats.gamesPlayed) * 100)
-    : 0;
-
-  return { stats, winPct, recordGame };
+  return { stats, recordGame };
 }

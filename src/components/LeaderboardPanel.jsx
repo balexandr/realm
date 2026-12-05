@@ -5,6 +5,10 @@ import styles from './LeaderboardPanel.module.css';
 
 const GAME_ID = 'realm';
 
+function sanitizeInitials(value) {
+  return value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3);
+}
+
 // pendingScore is null when opened just to browse ("View leaderboard" in
 // the header); it's { score, tiebreak, scoreDisplay } when opened right
 // after a win, in which case this also offers the initials prompt if the
@@ -65,10 +69,8 @@ export default function LeaderboardPanel({ dateKey, pendingScore, onClose }) {
     submitWith(savedInitials);
   }, [qualifies, savedInitials, submitWith]);
 
-  // Not tied to a score submission — just changes what prefills next
-  // time, so a player who's already on the board (or never qualifies
-  // again) still has a way to fix a mistyped set of initials.
-  // Changes the saved initials used for the next win.
+  // Not tied to a score submission: changes the saved initials used next
+  // time, so a player already on the board can still fix a typo.
   const handleEditSave = (e) => {
     e.preventDefault();
     if (initials.length < 2) return;
@@ -92,7 +94,7 @@ export default function LeaderboardPanel({ dateKey, pendingScore, onClose }) {
             <input
               className={styles.initialsInput}
               value={initials}
-              onChange={(e) => setInitials(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3))}
+              onChange={(e) => setInitials(sanitizeInitials(e.target.value))}
               maxLength={3}
               autoFocus
               aria-label="Your initials"
@@ -110,7 +112,7 @@ export default function LeaderboardPanel({ dateKey, pendingScore, onClose }) {
             <input
               className={styles.initialsInput}
               value={initials}
-              onChange={(e) => setInitials(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3))}
+              onChange={(e) => setInitials(sanitizeInitials(e.target.value))}
               maxLength={3}
               autoFocus
               aria-label="Your initials"
@@ -137,7 +139,7 @@ export default function LeaderboardPanel({ dateKey, pendingScore, onClose }) {
         )}
 
         {outcome === 'error' && (
-          <p className={styles.outcomeMissed}>Couldn't save your score — try again in a bit.</p>
+          <p className={styles.outcomeMissed}>Couldn't save your score. Try again in a bit.</p>
         )}
 
         {!board && <p className={styles.loading}>Loading…</p>}

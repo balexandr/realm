@@ -3,8 +3,8 @@
 // uses, except IconCrown which reuses GameLogo.jsx's exact two-tone
 // teal paths (hardcoded fill, not currentColor) so the actual crown
 // game piece visually matches the logo rather than being a generic
-// gold emoji crown. Share text is NOT touched by this: generateShareText()
-// in useGameState.js builds the actual shared result string (🏰
+// gold emoji crown. Share text is NOT touched by this: buildShareText()
+// in utils/game.js builds the actual shared result string (🏰
 // header), plain text sent via SMS/clipboard, a custom icon can't
 // survive that trip, so it stays real Unicode there. The "×" in
 // WinScreen.jsx ("puzzle.size×puzzle.size") is board-dimension

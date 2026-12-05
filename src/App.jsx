@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useGameState } from './hooks/useGameState';
 import { useStats } from './hooks/useStats';
 import RealmGrid from './components/RealmGrid';
@@ -14,6 +14,8 @@ import { toLeaderboardScore } from './utils/leaderboardScore';
 import { fetchTodayBoard, findMyRow, wouldQualify } from './utils/leaderboard';
 import { IconCheckmark, IconShare, IconCastle, IconClose, IconCrown, IconLeaderboard } from './components/Icons';
 import { recordHistory } from './lib/history';
+import { shareText } from './utils/shareText';
+import { formatTime, CROWN } from './utils/game';
 
 const HOW_TO_PLAY_KEY = 'realm-how-to-play-seen';
 
@@ -29,10 +31,12 @@ export default function App() {
     gameStatus,
     elapsedSeconds,
     timerRunning,
+    winHandled,
+    markWinHandled,
     generateShareText,
   } = useGameState();
 
-  const { stats, winPct, recordGame } = useStats();
+  const { stats, recordGame } = useStats(dateKey);
 
   const [showHowToPlay, setShowHowToPlay] = useState(false);
   const [showStats, setShowStats] = useState(false);
@@ -40,6 +44,8 @@ export default function App() {
   const [winDismissed, setWinDismissed] = useState(false);
   const [shareAllCount, setShareAllCount] = useState(0);
   const [shareAllCopied, setShareAllCopied] = useState(false);
+  const [checkLeaderboard, setCheckLeaderboard] = useState(false);
+  const winEffectsFor = useRef(null);
   const currentYear = new Date().getFullYear();
 
   useEffect(() => {
@@ -53,20 +59,27 @@ export default function App() {
     try { localStorage.setItem(HOW_TO_PLAY_KEY, '1'); } catch {}
   };
 
+  // Win side effects run once per day: winHandled is saved with the game,
+  // so a reload of a solved board never re-records or re-prompts. The ref
+  // covers StrictMode's double effect run.
   useEffect(() => {
-    if (gameStatus === 'won') {
-      recordGame(dateKey, elapsedSeconds);
-      recordTodayShare('realm', dateKey, generateShareText());
-      recordHistory('realm', 'won', toLeaderboardScore(elapsedSeconds).scoreDisplay);
-    }
-  }, [gameStatus]);
+    if (gameStatus !== 'won' || winHandled || winEffectsFor.current === dateKey) return;
+    winEffectsFor.current = dateKey;
+    markWinHandled();
+    recordGame(dateKey, elapsedSeconds);
+    recordTodayShare('realm', dateKey, generateShareText());
+    recordHistory('realm', 'won', toLeaderboardScore(elapsedSeconds).scoreDisplay);
+    setCheckLeaderboard(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gameStatus, winHandled, dateKey]);
 
   // Auto-opens the leaderboard (initials prompt included) a beat after
   // a qualifying win, instead of making the player click "today's
   // leaderboard" to find out they made the cut.
   useEffect(() => {
-    if (gameStatus !== 'won') return;
+    if (!checkLeaderboard) return;
     const t = setTimeout(() => {
+      setCheckLeaderboard(false);
       const pending = toLeaderboardScore(elapsedSeconds);
       fetchTodayBoard('realm', dateKey).then((board) => {
         if (!board.config) return;
@@ -78,7 +91,10 @@ export default function App() {
     }, 2000);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gameStatus]);
+  }, [checkLeaderboard]);
+
+  // A new day (tab left open past midnight) gets its own win screen.
+  useEffect(() => { setWinDismissed(false); }, [dateKey]);
 
   useEffect(() => {
     setShareAllCount(getCompletedTodayCount(dateKey));
@@ -87,19 +103,7 @@ export default function App() {
   const handleShareAll = async () => {
     const text = buildShareAllText(dateKey);
     if (!text) return;
-    if (navigator.share) {
-      try { await navigator.share({ text }); return; } catch {}
-    }
-    try { await navigator.clipboard.writeText(text); }
-    catch {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.cssText = 'position:fixed;opacity:0';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-    }
+    if ((await shareText(text)) === 'shared') return;
     setShareAllCopied(true);
     setTimeout(() => setShareAllCopied(false), 2500);
   };
@@ -149,7 +153,7 @@ export default function App() {
     );
   }
 
-  const crownsPlaced = Object.values(cells).filter((s) => s === 2).length;
+  const crownsPlaced = Object.values(cells).filter((s) => s === CROWN).length;
 
   return (
     <div className={styles.container}>
@@ -222,14 +226,13 @@ export default function App() {
           elapsedSeconds={elapsedSeconds}
           generateShareText={generateShareText}
           stats={stats}
-          winPct={winPct}
           onDismiss={() => setWinDismissed(true)}
           onViewLeaderboard={() => setShowLeaderboard(true)}
         />
       )}
 
       {showHowToPlay && <HowToPlay onClose={dismissHowToPlay} />}
-      {showStats && <StatsScreen stats={stats} winPct={winPct} onClose={() => setShowStats(false)} />}
+      {showStats && <StatsScreen stats={stats} onClose={() => setShowStats(false)} />}
       {showLeaderboard && (
         <LeaderboardPanel
           dateKey={dateKey}
@@ -241,10 +244,4 @@ export default function App() {
       {footer}
     </div>
   );
-}
-
-function formatTime(s) {
-  const m = Math.floor(s / 60);
-  const sec = s % 60;
-  return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
 }

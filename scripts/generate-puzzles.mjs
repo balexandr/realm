@@ -3,7 +3,7 @@
 // Each puzzle is an N×N grid divided into N irregular colored regions.
 // A valid solve places one crown in every row, every column, and every
 // region, with no two crowns diagonally adjacent (orthogonal adjacency is
-// already impossible once one-per-row/one-per-col holds — see GAME_DESIGN.md).
+// already impossible once one-per-row/one-per-col holds, see GAME_DESIGN.md).
 //
 // Generation is two phases, same "generate then verify" spirit as Pathways'
 // Hamiltonian-path generator and Mirror's par-verified puzzles:
@@ -23,10 +23,12 @@ const EPOCH = '2026-08-21';
 const NUM_DAYS = 180;
 
 // Reuses the exact hue set Pathways already established for colored regions
-// on a dark UI — same convention, same "why," see GAME_DESIGN.md.
+// on a dark UI (see GAME_DESIGN.md), with one off-palette hue swapped
+// for slate #cbd5e1. Changing a color only affects the unused
+// `palette` field, never regions or solutions.
 const REGION_COLORS = [
   '#f43f5e', '#3b82f6', '#22c55e', '#eab308', '#f97316',
-  '#a855f7', '#06b6d4', '#ec4899', '#84cc16',
+  '#cbd5e1', '#06b6d4', '#ec4899', '#84cc16',
 ];
 
 // Difficulty follows day of week, same convention as Pathways. `orderliness`
@@ -43,7 +45,7 @@ const WEEKLY_DIFFICULTY = [
   { size: 9, orderliness: 0.15 }, // Sunday
 ];
 
-function difficultyForDate(dateKey) {
+export function difficultyForDate(dateKey) {
   const utcDay = new Date(`${dateKey}T00:00:00Z`).getUTCDay();
   const mondayIndexed = (utcDay + 6) % 7;
   return WEEKLY_DIFFICULTY[mondayIndexed];
@@ -90,7 +92,7 @@ function neighbors(r, c, size) {
 // Finds a permutation (row -> col) with no two CONSECUTIVE rows landing in
 // diagonally-adjacent columns (|colDiff| === 1). That's the only way two
 // row/col-unique cells could ever be diagonally adjacent, so it's the only
-// constraint this needs to satisfy — full backtracking, not just one shuffle
+// constraint this needs to satisfy. Full backtracking, not just one shuffle
 // attempt, so it always finds a solution when one exists (it does, for every
 // size this generator uses).
 function generateSolutionPermutation(size, rng) {
@@ -162,10 +164,10 @@ function growRegions(size, seeds, rng, orderliness) {
   return regionOf;
 }
 
-// Backtracking solution counter, capped at `limit` — we only ever need to
+// Backtracking solution counter, capped at `limit`. We only ever need to
 // know "exactly 1" vs "not exactly 1," so it bails the instant it finds a
 // second solution instead of enumerating all of them.
-function countSolutions(size, regions, limit = 2) {
+export function countSolutions(size, regions, limit = 2) {
   const colUsed = new Array(size).fill(false);
   const regionUsed = new Array(size).fill(false);
   let count = 0;
@@ -191,7 +193,7 @@ function countSolutions(size, regions, limit = 2) {
   return count;
 }
 
-// Randomly-grown regions are almost never uniquely solvable on their own —
+// Randomly-grown regions are almost never uniquely solvable on their own:
 // measured distribution for an 8x8 board came back 20-50+ valid placements
 // per attempt, essentially never 1, so "generate regions and hope" doesn't
 // converge in any reasonable number of attempts. Instead, actively CARVE
@@ -199,13 +201,13 @@ function countSolutions(size, regions, limit = 2) {
 //
 // Find any full valid placement that differs from the true solution. Since
 // it's a different permutation, at least one row's column differs from the
-// true solution there — and because that cell is never part of the true
+// true solution there, and because that cell is never part of the true
 // solution (proof: true-solution cells sit one per row at the true column,
 // so a cell at the same row but a different column can never coincide with
 // ANY true-solution cell, which are all at different rows), it's always
 // safe to hand that single cell to a different region. Specifically, hand
 // it to whatever region another differing row's alternate crown already
-// uses — that instantly gives the alternate placement two crowns in one
+// uses. That instantly gives the alternate placement two crowns in one
 // region, which is illegal, so that exact alternate can never recur. Repeat
 // until the solver can't find any alternate left: that's a proof of
 // uniqueness, not a guess.
@@ -219,7 +221,7 @@ function findAlternateSolution(size, regions, trueSolution) {
       for (let i = 0; i < size; i++) {
         if (current[i] !== trueSolution[i]) return current.slice();
       }
-      return null; // that leaf IS the true solution — keep searching others
+      return null; // that leaf IS the true solution, keep searching others
     }
     for (let col = 0; col < size; col++) {
       if (colUsed[col]) continue;
@@ -252,7 +254,7 @@ function carveUnique(size, initialRegions, solution, rng, maxIterations = 800) {
 
   for (let iter = 0; iter < maxIterations; iter++) {
     const alt = findAlternateSolution(size, working, solution);
-    if (!alt) return working; // no alternates left — proven unique
+    if (!alt) return working; // no alternates left: proven unique
 
     const diffRows = [];
     for (let r = 0; r < size; r++) if (alt[r] !== solution[r]) diffRows.push(r);
@@ -300,16 +302,16 @@ function carveUnique(size, initialRegions, solution, rng, maxIterations = 800) {
   return null; // didn't converge within budget
 }
 
-// carveUnique proves uniqueness but doesn't care about *looks* — it can
+// carveUnique proves uniqueness but doesn't care about *looks*. It can
 // leave a region as a main blob plus a few stray, disconnected outlier
 // cells scattered elsewhere (measured ~3.8 stray fragments/puzzle on
 // average). This pass cleans that up: repeatedly find the smallest stray
 // fragment (a region's component that ISN'T the one holding that region's
-// true solution cell — the true cell's component always stays put, see
+// true solution cell; the true cell's component always stays put, see
 // carveUnique's comment for why that cell is safe to reassign but never
 // safe to strand), and hand it to whichever neighboring region borders it
 // most. Re-verify uniqueness after every merge and back out immediately if
-// it broke — this only ever *keeps* a change that's still provably unique.
+// it broke. This only ever *keeps* a change that's still provably unique.
 function smoothRegions(size, initialRegions, solution, maxPasses = 300) {
   const working = initialRegions.slice();
 
@@ -361,7 +363,7 @@ function smoothRegions(size, initialRegions, solution, maxPasses = 300) {
       if (countSolutions(size, working, 2) === 1) { merged = true; break; }
       smallestStray.forEach((idx, i) => { working[idx] = backup[i]; }); // revert, try next candidate
     }
-    if (!merged) return working; // couldn't relocate without breaking uniqueness — stop here
+    if (!merged) return working; // couldn't relocate without breaking uniqueness, stop here
   }
 
   return working;
@@ -371,29 +373,25 @@ function smoothRegions(size, initialRegions, solution, maxPasses = 300) {
 // region split into separate pieces reads as a mistake on the board, so
 // puzzles added from 2027-02-17 on require this. Earlier dates are left
 // as they were (see main()).
-function regionsContiguous(size, regions) {
+export function regionsContiguous(size, regions) {
   for (let g = 0; g < size; g++) {
-    const cells = [];
-    for (let i = 0; i < regions.length; i++) if (regions[i] === g) cells.push(i);
-    const seen = new Set([cells[0]]);
-    const stack = [cells[0]];
+    const start = regions.indexOf(g);
+    const seen = new Set([start]);
+    const stack = [start];
     while (stack.length) {
-      const c = stack.pop();
-      const r = Math.floor(c / size), q = c % size;
-      for (const [x, y] of [[r + 1, q], [r - 1, q], [r, q + 1], [r, q - 1]]) {
-        const j = x * size + y;
-        if (x >= 0 && x < size && y >= 0 && y < size && regions[j] === g && !seen.has(j)) {
-          seen.add(j);
-          stack.push(j);
+      for (const n of neighborsOfIdx(stack.pop(), size)) {
+        if (regions[n] === g && !seen.has(n)) {
+          seen.add(n);
+          stack.push(n);
         }
       }
     }
-    if (seen.size !== cells.length) return false;
+    if (seen.size !== regions.filter((x) => x === g).length) return false;
   }
   return true;
 }
 
-function generatePuzzle(dateKey, maxOuterAttempts = 2000) {
+export function generatePuzzle(dateKey, maxOuterAttempts = 2000) {
   const rng = mulberry32(hashSeed(dateKey));
   const { size, orderliness } = difficultyForDate(dateKey);
 
@@ -456,4 +454,5 @@ function main() {
   console.log(`Added ${added} puzzles (${formatDateKey(start)} to ${formatDateKey(end)}) -> ${outPath}`);
 }
 
-main();
+// Run only when executed directly, so tests can import the helpers above.
+if (process.argv[1] === fileURLToPath(import.meta.url)) main();

@@ -1,8 +1,8 @@
 # Realm — Game Design & Technical Guide
 
-Status: **design only** — not built yet. This doc exists so the concept
-survives even if the build gets interrupted (see [[Mirror's history]] —
-lost that concept once already by not writing it down in time).
+Status: **built and live**. See README.md for the current gameplay,
+commands, and project layout; dated sections at the bottom record
+changes since launch.
 
 ## Concept
 
