@@ -7,9 +7,7 @@
   justify-content: center;
   border-radius: 7px;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  background:
-    linear-gradient(155deg, rgba(255, 255, 255, 0.14) 0%, transparent 40%),
-    color-mix(in srgb, var(--c) 32%, var(--bg-surface));
+  background: color-mix(in srgb, var(--c) 32%, var(--bg-surface));
   color: #fff;
 }
 
