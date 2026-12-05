@@ -17,6 +17,7 @@ import { recordHistory } from './lib/history';
 import { shareText } from './utils/shareText';
 import { formatTime, CROWN } from './utils/game';
 import Presence from './components/Presence';
+import { haptic } from './utils/haptics';
 
 // Win sheet waits so the board's solve celebration plays first.
 const WIN_SHEET_DELAY = 900;
@@ -73,6 +74,7 @@ export default function App() {
     recordGame(dateKey, elapsedSeconds);
     recordTodayShare('realm', dateKey, generateShareText());
     recordHistory('realm', 'won', toLeaderboardScore(elapsedSeconds).scoreDisplay);
+    haptic('success');
     setCheckLeaderboard(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameStatus, winHandled, dateKey]);
