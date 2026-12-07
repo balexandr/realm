@@ -85,6 +85,8 @@ describe('stats display', () => {
   it('shows best time instead of a win % that could never drop below 100', () => {
     localStorage.setItem('realm-game-state', JSON.stringify(solvedSave({ winHandled: false })));
     render(<App />);
+    // The result card waits WIN_SHEET_DELAY before it appears.
+    act(() => { vi.advanceTimersByTime(1500); });
     const text = document.body.textContent;
     expect(text).not.toMatch(/Win %|Win rate/);
     expect(text).toMatch(/Best time/);
