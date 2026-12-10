@@ -9,6 +9,7 @@ vi.mock('../src/utils/shareAll', () => ({
   recordTodayShare: vi.fn(),
   getCompletedTodayCount: () => 0,
   buildShareAllText: () => '',
+  nextUnfinished: () => null,
   TOTAL_GAMES: 10,
 }));
 vi.mock('../src/utils/leaderboard', () => ({

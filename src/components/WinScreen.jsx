@@ -3,6 +3,7 @@ import { IconClose, IconCheckmark, IconShare, IconTrophy, IconCrown, IconCastle,
 import styles from './WinScreen.module.css';
 import { formatTime, msUntilNextEtMidnight } from '../utils/game';
 import { shareText } from '../utils/shareText';
+import PlayNext from './PlayNext';
 
 function getTimeToMidnight() {
   const diff = msUntilNextEtMidnight();
@@ -111,6 +112,7 @@ export default function WinScreen({ puzzle, puzzleNumber, elapsedSeconds, genera
           <IconLeaderboard size={16} /> View today's leaderboard
         </button>
 
+        <PlayNext current="realm" />
         <div className={styles.countdown}>
           <span className={styles.countdownLabel}>Next puzzle in</span>
           <span className={styles.countdownTime}>
